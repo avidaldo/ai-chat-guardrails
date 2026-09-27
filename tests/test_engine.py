@@ -27,7 +27,7 @@ def engine_with_mocks(mock_config, mocker):
 def test_engine_chat_success(engine_with_mocks):
     engine, backend, judge = engine_with_mocks
 
-    judge.get_response.return_value = "This is a safe response"
+    judge.get_response.return_value = "SAFE"
     backend.get_response.return_value = "This is a safe response"
 
     response = engine.chat("Hello there")
@@ -52,24 +52,32 @@ def test_engine_chat_backend_failure(engine_with_mocks):
     # History should be popped, leaving it empty
     assert len(engine.history) == 0
 
-def test_engine_history_trimming(engine_with_mocks):
-    # max_history_turns is 2 (so max 4 messages)
+def test_engine_history_trimming_keeps_whole_turns(engine_with_mocks):
+    # max_history_turns is 2: the model sees at most 2 previous turns + the new question
     engine, backend, judge = engine_with_mocks
 
-    judge.get_response.return_value = "SAFE RESPONSE"
-    backend.get_response.return_value = "SAFE RESPONSE"
+    judge.get_response.return_value = "SAFE"
+    history_sizes_sent = []
 
-    # Send 3 messages (should result in 6 history items, but trimmed to 4)
-    engine.chat("Message 1")
-    engine.chat("Message 2")
-    engine.chat("Message 3")
+    def answer(history):
+        # Record the size now: the engine keeps mutating the same list after the call
+        history_sizes_sent.append(len(history))
+        return f"Answer to {history[-1]['content']}"
 
-    assert len(engine.history) == 5
-    assert engine.history[0]["role"] == "model"
-    assert engine.history[1]["content"] == "Message 2"
-    assert engine.history[2]["content"] == "SAFE RESPONSE"
-    assert engine.history[3]["content"] == "Message 3"
-    assert engine.history[4]["content"] == "SAFE RESPONSE"
+    backend.get_response.side_effect = answer
+
+    for number in range(1, 5):
+        engine.chat(f"Message {number}")
+
+    # Message 1 and its answer were dropped as one unit; history starts with a user message.
+    assert [entry["content"] for entry in engine.history] == [
+        "Message 2", "Answer to Message 2",
+        "Message 3", "Answer to Message 3",
+        "Message 4", "Answer to Message 4",
+    ]
+    assert engine.history[0]["role"] == "user"
+    # The model received at most the 2 previous turns plus the new question
+    assert history_sizes_sent == [1, 3, 5, 5]
 
 
 def test_load_config_requires_chat_mode(monkeypatch):
@@ -108,7 +116,7 @@ def test_load_config_rejects_invalid_mode(monkeypatch):
 
 
 def test_mock_backend_runs_a_full_turn_without_any_model():
-    engine = ChatEngine(MockConfig(chat_mode="mock", semantic_guard_enabled=False))
+    engine = ChatEngine(MockConfig(chat_mode="mock", semantic_guard_enabled=False, llm_judge_enabled=False))
 
     response = engine.chat("Hello there")
 
@@ -122,3 +130,32 @@ def test_semantic_guard_db_path_is_anchored_to_the_project():
 
     assert relative.semantic_guard_db_path == PROJECT_ROOT / "chroma_db"
     assert str(absolute.semantic_guard_db_path) == "/tmp/other_db"
+
+
+def test_max_input_chars_comes_from_config(mocker):
+    mocker.patch("chatbot.engine.create_backend", return_value=MagicMock())
+    engine = ChatEngine(MockConfig(chat_mode="mock", max_input_chars=10, llm_judge_enabled=False))
+
+    response = engine.chat("This message is longer than ten characters")
+
+    assert "too long" in response
+    assert "Maximum allowed: 10" in response
+
+
+def test_disabled_judge_is_never_created(mocker):
+    create_judge = mocker.patch("chatbot.engine.create_judge_backend")
+
+    ChatEngine(MockConfig(chat_mode="mock", llm_judge_enabled=False))
+
+    create_judge.assert_not_called()
+
+
+def test_judge_failure_blocks_the_message(engine_with_mocks):
+    engine, backend, judge = engine_with_mocks
+    judge.get_response.side_effect = ConnectionError("judge down")
+
+    response = engine.chat("Hello there")
+
+    assert "⚠️" in response
+    assert "blocked to stay safe" in response
+    backend.get_response.assert_not_called()

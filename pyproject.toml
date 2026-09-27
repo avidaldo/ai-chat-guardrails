@@ -8,9 +8,8 @@ dependencies = [
     "google-genai>=1.10.0",
     # Official Python client for Ollama (local model server)
     "ollama>=0.4.0",
-    # Loads variables from the .env file into os.environ
+    # Typed settings read from .env (it uses python-dotenv internally)
     "pydantic-settings>=2.13.1",
-    "python-dotenv>=1.1.0",
 ]
 
 [project.optional-dependencies]

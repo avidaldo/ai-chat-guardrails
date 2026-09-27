@@ -19,6 +19,10 @@ class BaseChatConfig(BaseSettings):
     system_prompt: str = Field(default_factory=lambda: _read_prompt("system.txt"))
     judge_system_prompt: str = Field(default_factory=lambda: _read_prompt("judge.txt"))
     max_history_turns: int = Field(default=10)
+    max_input_chars: int = Field(default=500)
+
+    # LLM-as-a-judge layer: one extra model call to check each input and each output.
+    llm_judge_enabled: bool = Field(default=True)
 
     # Semantic guardrail (optional layer; needs `uv sync --extra semantic`).
     semantic_guard_enabled: bool = Field(default=False)

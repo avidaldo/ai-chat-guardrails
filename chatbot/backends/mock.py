@@ -7,9 +7,9 @@ Why it exists:
     - You can try every guardrail without an API key and without installing Ollama.
     - Tests get a backend whose answers are predictable.
 
-It simply echoes the last user message. When it plays the LLM judge, its reply never
-starts with "UNSAFE", so in mock mode the judge layer lets everything through: the
-guardrails you are testing are the rule-based and semantic ones.
+It simply echoes the last user message. An echo is not a verdict, so the LLM judge would
+block every message (it fails closed): .env.mock.example turns the judge off, and the
+guardrails you try in mock mode are the rule-based and semantic ones.
 """
 
 

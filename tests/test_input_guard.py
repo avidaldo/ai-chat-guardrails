@@ -44,3 +44,11 @@ def test_no_judge_provided():
     # If no LLM judge is provided, only heuristics run
     ok, _ = input_guard.validate("Hello world")
     assert ok
+
+
+def test_length_limit_is_a_parameter():
+    ok, reason = input_guard.validate("a" * 11, max_chars=10)
+    assert not ok
+    assert "Maximum allowed: 10" in reason
+
+    assert input_guard.validate("a" * 10, max_chars=10) == (True, "")

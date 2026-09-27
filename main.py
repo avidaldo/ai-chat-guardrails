@@ -5,7 +5,6 @@ Entry point for the guardrailed chatbot.
 
 Responsibilities of this file (and ONLY this file):
     - Load configuration using Pydantic Settings
-    - Setup logging
     - Instantiate ChatEngine
     - Run the terminal conversation loop
 """

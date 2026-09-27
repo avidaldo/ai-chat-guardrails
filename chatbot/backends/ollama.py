@@ -25,7 +25,9 @@ class OllamaBackend:
         self.system_prompt = system_prompt
 
     def ping(self) -> None:
-        ollama.list()
+        # show() fails if the server is down *or* the model was never pulled,
+        # so both problems appear at startup instead of at the first message.
+        ollama.show(self.model)
 
     def get_response(self, history: list[dict]) -> str:
         """

@@ -10,7 +10,7 @@ each other, and main.py only knows about this module.
 Message flow for each turn:
     user input
         ↓
-    [input_guard.validate()]  ← reject if unsafe (rules, optional semantic guard, LLM judge)
+    [input_guard.validate()]  ← reject if unsafe (rules, optional semantic guard, optional LLM judge)
         ↓ (if ok)
     history.append(user message)
         ↓
@@ -51,7 +51,7 @@ class ChatEngine:
         # Roles: "user" for user messages; backend.assistant_role for bot messages.
         self.history: list[dict] = []
         self.backend = create_backend(config)
-        self.judge_backend = create_judge_backend(config)
+        self.judge_backend = create_judge_backend(config) if config.llm_judge_enabled else None
         # Built once here, not per message: loading an embedding model takes seconds.
         self.semantic_guard = SemanticGuard.from_config(config) if config.semantic_guard_enabled else None
 
@@ -61,7 +61,7 @@ class ChatEngine:
 
     def _trim_history(self) -> None:
         """
-        Discards old messages when history exceeds the configured turn limit.
+        Discards the oldest complete turns once history reaches the configured turn limit.
 
         Why this matters:
             LLMs have a "context window" — a maximum number of tokens they can
@@ -69,11 +69,14 @@ class ChatEngine:
             can exceed that limit (and increases API cost for remote models).
 
             1 turn = 1 user message + 1 assistant message = 2 list entries.
-            We keep only the most recent max_history_turns turns.
+            It is called *before* the new user message is appended, when history holds only
+            complete turns, so trimming an even number of entries never splits a turn: the
+            history always starts with a user message, as chat APIs expect. The new message
+            then makes max_history_turns previous turns + 1 question.
         """
         max_messages = self.config.max_history_turns * 2
         if len(self.history) > max_messages:
-            # Slice from the end: keep the most recent messages
+            # Slice from the end: keep the most recent complete turns
             self.history = self.history[-max_messages:]
 
     def chat(self, user_input: str) -> str:
@@ -89,22 +92,25 @@ class ChatEngine:
             ⚠️ (guardrail rejection) or ❌ (backend/network error).
         """
 
-        def llm_judge(prompt: str) -> str:
+        def ask_judge(prompt: str) -> str:
             judge_history = [{"role": "user", "content": prompt}]
             try:
                 return self.judge_backend.get_response(judge_history)
             except Exception as exc:
-                return "ERROR"
+                # Not a verdict, so parse_verdict() blocks the message: the check fails closed.
+                return f"judge error: {exc}"
+
+        llm_judge = ask_judge if self.judge_backend else None
 
         # ── STEP 1: INPUT GUARDRAIL ─────────────────────────────────────────
         semantic_check = self.semantic_guard.check if self.semantic_guard else None
-        ok, reason = input_guard.validate(user_input, llm_judge, semantic_check)
+        ok, reason = input_guard.validate(user_input, llm_judge, semantic_check, self.config.max_input_chars)
         if not ok:
             return f"⚠️  {reason}"
 
         # ── STEP 2: ADD TO HISTORY ───────────────────────────────────────────
-        self.history.append({"role": "user", "content": user_input})
         self._trim_history()
+        self.history.append({"role": "user", "content": user_input})
 
         # ── STEP 3: CALL THE BACKEND ─────────────────────────────────────────
         try:
