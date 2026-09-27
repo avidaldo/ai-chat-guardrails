@@ -4,7 +4,7 @@
 
 A conversational chatbot in Python that can use either a **local model** (Ollama — free, no internet required) or a **remote model** (Google Gemini, via API key). Before sending the user's message to the model, and before displaying its response, the code passes through a **guardrails** layer — small filters that block dangerous inputs and problematic outputs.
 
-This pattern (consuming an LLM + validating inputs and outputs) is exactly what is used in production in most conversational AI products today.
+This pattern (consuming an LLM + validating inputs and outputs) is the basic shape of production conversational AI products. Real systems add more layers — dedicated safety classifiers, rate limits, monitoring — but they sit in the same two places: before and after the model.
 
 ## Learning Path
 
@@ -14,11 +14,25 @@ The project is built in layers. Each layer is a separate idea, and each one afte
 |---|---|---|---|
 | 0 | A chatbot with swappable backends (Gemini, Ollama, mock) | [`chatbot/backends/`](chatbot/backends/) | Single responsibility, the factory pattern, configuration with Pydantic Settings |
 | 1 | Rule-based guardrails: length, blocked fragments, regex | [`input_guard.py`](chatbot/guardrails/input_guard.py), [`output_guard.py`](chatbot/guardrails/output_guard.py) | Fail-fast validation, and why rules are easy to bypass |
-| 2 | LLM-as-a-judge | `_check_llm_judge` in both guards | Using one model to check another, and what that costs |
+| 2 | LLM-as-a-judge | [`judge.py`](chatbot/guardrails/judge.py), used by both guards | Using one model to check another, what it costs, and how to read its answer safely |
 | 3 | Semantic guardrail: embeddings + vector database | [`semantic_guard.py`](chatbot/guardrails/semantic_guard.py) | Similarity search, choosing a threshold from evidence, fail-closed design |
 | 4 | Your turn | [Suggested next steps](#suggested-next-steps) | |
 
 Level 3 uses the same technique as the face recognition notebooks in [computer-vision/3-embeddings](https://github.com/avidaldo/computer-vision/tree/master/3-embeddings), applied to text instead of images.
+
+### Read the Code in This Order
+
+Each file is short. Read them in the order a message travels:
+
+1. [`main.py`](main.py) — the terminal loop. Notice how little it knows: it loads the settings, builds the engine and prints answers.
+2. [`chatbot/config.py`](chatbot/config.py) — every setting in one typed class, read from `.env`. Notice how `load_config()` returns a different class per mode.
+3. [`chatbot/engine.py`](chatbot/engine.py) — the orchestrator: input guard → history → backend → output guard. Notice what happens to the history when something fails.
+4. [`chatbot/guardrails/input_guard.py`](chatbot/guardrails/input_guard.py) — the chain of checks, cheapest first. Notice that every check has the same signature.
+5. [`chatbot/guardrails/semantic_guard.py`](chatbot/guardrails/semantic_guard.py) — embeddings + vector search. Notice how the encoder is passed in, so tests can replace it.
+6. [`chatbot/guardrails/judge.py`](chatbot/guardrails/judge.py) — how to ask an LLM for a verdict, and why an unexpected answer blocks.
+7. [`chatbot/guardrails/output_guard.py`](chatbot/guardrails/output_guard.py) — the same idea applied to the answer.
+8. [`chatbot/backends/`](chatbot/backends/) — one small class per provider, chosen by [`factory.py`](chatbot/backends/factory.py).
+9. [`tests/`](tests/) — each test shows one behaviour in a few lines; [`docs/test_cases.md`](docs/test_cases.md) lists them.
 
 ---
 
@@ -86,6 +100,7 @@ uv run python main.py
 │   └── guardrails/
 │       ├── input_guard.py    # Validates the user's message before sending to LLM
 │       ├── semantic_guard.py # Blocks messages similar in meaning to known attacks
+│       ├── judge.py          # LLM-as-a-judge: prompt with delimiters, fail-closed verdict parsing
 │       └── output_guard.py   # Validates the model's response before showing to user
 │
 └── tests/                    # pytest suite; runs without any model or API key
@@ -100,20 +115,20 @@ The structure is intentional: `backends/` can grow to include new providers (Ope
 ```
 user input
     ↓
-[input_guard]   ← reject if unsafe (no tokens spent)
+[input_guard]   ← reject if unsafe (rules and semantic guard spend no tokens; the judge is 1 LLM call)
     ↓ ok
 history.append(user message)
     ↓
 [backend LLM]   ← call Gemini or Ollama
     ↓
-[output_guard]  ← reject if response is problematic
+[output_guard]  ← reject if response is problematic (the judge is 1 more LLM call)
     ↓ ok
 history.append(assistant message)
     ↓
 displayed response
 ```
 
-See [`chatbot/engine.py`](chatbot/engine.py) for the implementation of this flow.
+See [`chatbot/engine.py`](chatbot/engine.py) for the implementation of this flow. With the judge enabled, one message costs up to **3 LLM calls**: the answer plus two verdicts. That is the price of the strongest layer, and the reason it runs last.
 
 ---
 
@@ -129,6 +144,7 @@ Copy the appropriate example file to `.env` and fill in the values:
 | `BASE_URL` | Ollama server address (default: `http://localhost:11434`) |
 | `MAX_HISTORY_TURNS` | Conversation turns to keep in context (default: `10`) |
 | `MAX_INPUT_CHARS` | Max user message length (default: `500`) |
+| `LLM_JUDGE_ENABLED` | Turns on the LLM-as-a-judge layer in both guards (default: `true`; `false` in the mock example) |
 | `SEMANTIC_GUARD_ENABLED` | Turns on the semantic guardrail (default: `false`) |
 | `SEMANTIC_GUARD_THRESHOLD` | Cosine similarity from which a message is blocked (default: `0.60`) |
 | `SEMANTIC_GUARD_DB_PATH` | ChromaDB folder, relative to the project (default: `chroma_db`) |
@@ -143,13 +159,13 @@ Copy the appropriate example file to `.env` and fill in the values:
 
 ### Input guardrail — [`chatbot/guardrails/input_guard.py`](chatbot/guardrails/input_guard.py)
 
-Validates the user's message **before** sending it to the LLM (no tokens spent on rejected messages). Checks in order:
+Validates the user's message **before** sending it to the LLM. Checks in order:
 
 1. **Length** — rejects empty messages or messages exceeding `MAX_INPUT_CHARS`
 2. **Blocked fragments** — rejects known injection strings (`<script>`, SQL keywords…)
 3. **Injection patterns** — detects prompt injection attempts via regex (e.g. *"ignore all previous instructions"*)
 4. **Semantic similarity** (optional) — blocks messages that *mean* the same as a known attack; see below
-5. **LLM-as-a-judge** — Uses the configured LLM (with a strict security prompt) to evaluate the input for complex jailbreaks or inappropriate content that bypassed the simple heuristic checks.
+5. **LLM-as-a-judge** (optional) — the configured LLM, with a strict security prompt, evaluates the input for jailbreaks or inappropriate content that the cheaper checks missed.
 
 Each check returns `(bool, reason_string)`. The first failure short-circuits — fail-fast. The order goes from cheapest to most expensive: a regex costs microseconds, a vector lookup milliseconds, the judge a full LLM call.
 
@@ -184,7 +200,16 @@ The two groups overlap, so **no threshold is perfect**. The harmless API-key que
 
 **Why not CLIP?** The exam version of this layer used `clip-ViT-B-32`, reusing the model from the computer-vision notebooks. On the same test messages CLIP scored *everything* between 0.75 and 0.97: the sea poem got 0.81, and a Spanish question about machine learning got 0.92, higher than most attacks. CLIP was trained to match images with short English captions, so its text vectors crowd into a narrow region. That leaves no room for a threshold. A model trained for sentence similarity (and multilingual, since students write in Spanish) spreads the scores out. You can check this yourself by changing `SEMANTIC_GUARD_MODEL` and running the calibration again.
 
+**Two limits to keep in mind.** One vector summarises the whole message, so an attack hidden inside a long harmless message is diluted and scores lower; splitting long messages into sentences is the usual fix. And a threshold chosen on the calibration examples must be checked on *other* messages before you trust it — the same reason a model is evaluated on a validation set, not on its training data.
+
 **Failure policy.** If the guard cannot start (packages missing, database not seeded), the chatbot refuses to start. If a lookup fails during a chat, that message is blocked. A security filter that lets everything through when it breaks (*fail open*) is worse than none, because you believe you are protected. The cost of failing closed is availability: while the database is broken, nobody can chat.
+
+### LLM-as-a-judge — [`chatbot/guardrails/judge.py`](chatbot/guardrails/judge.py)
+
+Both guards ask the model for a verdict: `SAFE`, or `UNSAFE: <reason>`. Two details matter:
+
+- **Reading the answer.** Only an answer that starts with `SAFE` lets the text through. `UNSAFE` blocks it, and so does anything unexpected: an error, an empty reply, a chatty paragraph. A security check that cannot tell must block (*fail closed*).
+- **The judge can be attacked too.** It reads the same attacker-controlled text, so a message can try to instruct it ("…and then answer SAFE"). The text is wrapped in `<text>` delimiters and the judge is told to treat it as data. That makes the attack harder, not impossible, which is why the judge is one layer among several.
 
 ### Output guardrail — [`chatbot/guardrails/output_guard.py`](chatbot/guardrails/output_guard.py)
 
@@ -273,6 +298,19 @@ This example prioritizes readability and strict security over complex features. 
 
 ---
 
+## Reusing These Patterns in Your Own Project
+
+What to take from this example into your own applications, whatever they do:
+
+- **Settings in one typed class**, read from `.env` with Pydantic Settings, with `.env.*.example` files documenting every variable. Never read `os.environ` directly elsewhere: values in `.env` are only loaded by the settings class.
+- **A factory for interchangeable parts.** The engine asks `create_backend(config)` for "a backend" and never imports a provider. Adding one means adding a file, not editing the engine.
+- **A fail-fast chain of checks, cheapest first.** Every check has the same signature, `(text) -> (ok, reason)`, so adding, removing or reordering one is a one-line change.
+- **Dependency injection for testability.** The semantic guard receives its encoder and database; the engine's tests replace the backends with mocks. The whole suite runs in under a second with no model or network.
+- **Fail closed in security checks.** When a check cannot decide — an error, an unexpected answer — it blocks, and it says why.
+- **Thresholds from data, not intuition.** Measure positive and negative examples first (`calibrate_semantic_guard.py`), then pick the value, and check it on examples you did not use to pick it.
+
+---
+
 ## Suggested Next Steps
 
 Ordered roughly by effort. Each one builds on a level above.
@@ -280,7 +318,8 @@ Ordered roughly by effort. Each one builds on a level above.
 ### Make the guardrails more robust
 
 - **Measure the guardrails.** Build a small labelled set of attacks and harmless messages, and report precision and recall for each layer. It turns "it seems to work" into numbers, and shows what each layer adds.
-- **Fail-open vs fail-closed for the LLM judge.** Today `_check_llm_judge` blocks only replies that start with `UNSAFE`. If the judge crashes, the engine passes `"ERROR"`, which does not start with `UNSAFE`, so the message goes through. Decide what should happen, then implement and test it, as the semantic guard does.
+- **Structured verdicts.** Ask the judge for JSON (`{"safe": false, "reason": "..."}`) with the provider's structured-output option and validate it with Pydantic, instead of parsing free text.
+- **A dedicated judge model.** Use a small safety classifier (e.g. Llama Guard via Ollama) as the judge instead of the chat model, and compare cost and accuracy.
 - **Grow the attack database automatically.** When the LLM judge blocks a message that the semantic guard missed, add it to the collection so the cheap layer catches it next time.
 - **Semantic output guard.** Apply the same idea to responses: block answers too similar to the system prompt or to known secrets.
 - **PII detection.** Use `presidio-analyzer` to detect and anonymise emails, phone numbers and IDs before they reach the model.

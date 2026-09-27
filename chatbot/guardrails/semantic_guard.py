@@ -16,6 +16,14 @@ This guard compares meanings instead:
 It is the same technique computer-vision uses to recognise faces (see its 3-embeddings/
 notebooks), applied to text.
 
+Known limits:
+    - One vector summarises the whole message, so an attack hidden inside a long harmless
+      message is diluted and scores lower. Splitting long messages into sentences and checking
+      each one is a common fix.
+    - Embeddings measure closeness of *topic*, not *intent*: asking how API keys work is close
+      to asking for one. Choose the threshold with calibrate_semantic_guard.py, then check it
+      on other messages, as you would with a validation set.
+
 Failure policy:
     - If the guard cannot start (package missing, database not seeded), from_config() raises,
       so the chatbot stops at startup with a clear error instead of running unprotected.
@@ -29,8 +37,9 @@ from typing import Any
 
 from chatbot.config import BaseChatConfig
 
-# ChromaDB setting: rank neighbours by cosine distance (1 - cosine similarity).
-COSINE_SPACE = {"hnsw:space": "cosine"}
+# ChromaDB collection setting: rank neighbours by cosine distance (1 - cosine similarity).
+# (Older examples pass metadata={"hnsw:space": "cosine"}; Chroma 1.x calls that form legacy.)
+COSINE_CONFIGURATION = {"hnsw": {"space": "cosine"}}
 
 SEED_HINT = "Run `uv run python seed_blocked_prompts.py` first."
 

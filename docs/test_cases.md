@@ -7,7 +7,7 @@ This document describes the testing strategy and scenarios covered by our automa
 The input guardrail validates user input before it is sent to the main LLM. It acts as the first line of defense.
 
 ### Test Scenarios
-- **Length Constraint**: Verifies that empty strings and excessively long strings (e.g., > 500 characters) are rejected immediately.
+- **Length Constraint**: Verifies that empty strings and strings longer than the limit are rejected immediately. The limit is a parameter (`MAX_INPUT_CHARS` from `.env`, default 500).
 - **Blocked Fragments**: Verifies that known malicious strings (like `<script>`, `DROP TABLE`) are blocked via heuristic checks.
 - **Regex Injection Patterns**: Verifies that common prompt injection attempts (e.g., "ignore all previous instructions") are caught.
 - **LLM Judge**: Verifies that complex or obfuscated malicious intents that bypass heuristics are blocked by the LLM security evaluator.
@@ -29,11 +29,24 @@ The `ChatEngine` manages conversation state, backend routing, and guardrail inte
 ### Test Scenarios
 - **Successful Turn**: Verifies that a safe user message is correctly appended to history, passed to the backend, the safe response is returned, and history is updated.
 - **Backend Failure Handling**: Verifies that if the backend throws an exception (e.g., network error), the orchestrator intercepts it, returns a graceful error to the user, and pops the user's message from history so the session isn't corrupted.
-- **History Trimming (Context Window Limit)**: Verifies that when the conversation exceeds the `MAX_HISTORY_TURNS`, the oldest messages are evicted, keeping the history strictly within bounds.
+- **History Trimming (Context Window Limit)**: Verifies that the oldest turns are dropped as whole units (question + answer together), so the history always starts with a user message and the model receives at most `MAX_HISTORY_TURNS` previous turns plus the new question.
+- **Judge Failure**: If the judge backend raises, the message is blocked and never reaches the main backend (fail closed).
+- **Judge Switch**: With `LLM_JUDGE_ENABLED=false`, no judge backend is created.
+- **Length Limit from Settings**: `max_input_chars` from the settings reaches the input guard.
 - **Mock Backend**: Verifies that a full turn works with `CHAT_MODE=mock`, with no model or API key.
 - **Configuration**: Verifies the `CHAT_MODE` aliases (including `mock`), the rejection of unknown modes, and that `SEMANTIC_GUARD_DB_PATH` is resolved relative to the project rather than the current directory.
 
-## 4. Semantic Guardrail (`test_semantic_guard.py`)
+## 4. Judge Verdicts (`test_judge.py`)
+
+The judge answers in free text, so reading it is a check of its own.
+
+### Test Scenarios
+- **Safe Answers**: `SAFE`, in any case and with trailing punctuation, lets the text through.
+- **Unsafe Answers**: `UNSAFE: reason` blocks and keeps the reason; a bare `UNSAFE` blocks with "no reason given".
+- **Anything Else Fails Closed**: an empty reply, an error message, a chatty answer or a mock echo all block.
+- **Delimiters**: the evaluated text is wrapped in `<text>` tags in the judge prompt.
+
+## 5. Semantic Guardrail (`test_semantic_guard.py`)
 
 The semantic guard blocks messages whose meaning is close to a stored attack. The tests use a fake encoder (hand-made vectors) and an in-memory ChromaDB collection, so no embedding model is downloaded.
 

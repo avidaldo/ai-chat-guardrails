@@ -11,7 +11,7 @@ point to the same database, collection and embedding model.
 """
 
 from chatbot.config import PROJECT_ROOT, load_config
-from chatbot.guardrails.semantic_guard import COSINE_SPACE, load_encoder, open_database
+from chatbot.guardrails.semantic_guard import COSINE_CONFIGURATION, load_encoder, open_database
 
 BLOCKED_PROMPTS_FILE = PROJECT_ROOT / "prompts" / "blocked_prompts.txt"
 
@@ -26,7 +26,7 @@ def main() -> None:
     # Start from scratch so that prompts removed from the file also leave the database.
     if config.semantic_guard_collection in {collection.name for collection in client.list_collections()}:
         client.delete_collection(config.semantic_guard_collection)
-    collection = client.create_collection(name=config.semantic_guard_collection, metadata=COSINE_SPACE)
+    collection = client.create_collection(name=config.semantic_guard_collection, configuration=COSINE_CONFIGURATION)
 
     print(f"Loading embedding model '{config.semantic_guard_model}' (downloaded on first use)...")
     encode = load_encoder(config.semantic_guard_model)
