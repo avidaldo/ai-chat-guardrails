@@ -15,3 +15,6 @@ __pycache__/
 # Common IDE folders
 .idea/
 .vscode/
+
+# Semantic guard vector database (rebuild with seed_blocked_prompts.py)
+chroma_db/

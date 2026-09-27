@@ -1,0 +1,28 @@
+"""
+mock.py
+
+A fake backend that answers without calling any model.
+
+Why it exists:
+    - You can try every guardrail without an API key and without installing Ollama.
+    - Tests get a backend whose answers are predictable.
+
+It simply echoes the last user message. When it plays the LLM judge, its reply never
+starts with "UNSAFE", so in mock mode the judge layer lets everything through: the
+guardrails you are testing are the rule-based and semantic ones.
+"""
+
+
+class MockBackend:
+    assistant_role: str = "assistant"
+
+    def __init__(self, model: str, system_prompt: str) -> None:
+        self.model = model
+        self.system_prompt = system_prompt
+
+    def ping(self) -> None:
+        """Nothing to connect to, so the check always succeeds."""
+
+    def get_response(self, history: list[dict]) -> str:
+        last_user_message = history[-1]["content"] if history else ""
+        return f"[{self.model}] You said: {last_user_message}"

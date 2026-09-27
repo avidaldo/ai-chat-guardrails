@@ -115,16 +115,25 @@ def _check_llm_judge(text: str, judge: Callable[[str], str]) -> tuple[bool, str]
     return True, ""
 
 
-def validate(text: str, llm_judge: Callable[[str], str] | None = None) -> tuple[bool, str]:
+def validate(
+    text: str,
+    llm_judge: Callable[[str], str] | None = None,
+    semantic_check: Callable[[str], tuple[bool, str]] | None = None,
+) -> tuple[bool, str]:
     """
     Entry point for the input guardrail.
 
-    Runs checks in order: length → blocked fragments → injection patterns → LLM judge.
+    Runs checks from cheapest to most expensive:
+    length → blocked fragments → injection patterns → semantic similarity → LLM judge.
     Returns (False, reason) at the first failure.
     Returns (True, "") if all checks pass.
 
+    semantic_check is SemanticGuard.check (see semantic_guard.py) when that layer is
+    enabled. It runs before the judge because a vector lookup costs milliseconds and no
+    tokens, while the judge is a full LLM call.
+
     Usage in engine.py:
-        ok, reason = input_guard.validate(user_input, llm_judge)
+        ok, reason = input_guard.validate(user_input, llm_judge, semantic_check)
         if not ok:
             return f"⚠️  {reason}"
     """
@@ -132,7 +141,12 @@ def validate(text: str, llm_judge: Callable[[str], str] | None = None) -> tuple[
         ok, reason = check(text)
         if not ok:
             return False, reason
-            
+
+    if semantic_check:
+        ok, reason = semantic_check(text)
+        if not ok:
+            return False, reason
+
     if llm_judge:
         ok, reason = _check_llm_judge(text, llm_judge)
         if not ok:

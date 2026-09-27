@@ -10,7 +10,7 @@ each other, and main.py only knows about this module.
 Message flow for each turn:
     user input
         ↓
-    [input_guard.validate()]  ← reject if unsafe (no tokens spent)
+    [input_guard.validate()]  ← reject if unsafe (rules, optional semantic guard, LLM judge)
         ↓ (if ok)
     history.append(user message)
         ↓
@@ -30,6 +30,7 @@ from history so the next turn starts from a clean state.
 from chatbot.config import BaseChatConfig
 from chatbot.backends.factory import create_backend, create_judge_backend
 from chatbot.guardrails import input_guard, output_guard
+from chatbot.guardrails.semantic_guard import SemanticGuard
 
 
 class ChatEngine:
@@ -51,6 +52,8 @@ class ChatEngine:
         self.history: list[dict] = []
         self.backend = create_backend(config)
         self.judge_backend = create_judge_backend(config)
+        # Built once here, not per message: loading an embedding model takes seconds.
+        self.semantic_guard = SemanticGuard.from_config(config) if config.semantic_guard_enabled else None
 
     def check_connection(self) -> None:
         """Verify the backend is reachable. Raises on failure."""
@@ -94,7 +97,8 @@ class ChatEngine:
                 return "ERROR"
 
         # ── STEP 1: INPUT GUARDRAIL ─────────────────────────────────────────
-        ok, reason = input_guard.validate(user_input, llm_judge)
+        semantic_check = self.semantic_guard.check if self.semantic_guard else None
+        ok, reason = input_guard.validate(user_input, llm_judge, semantic_check)
         if not ok:
             return f"⚠️  {reason}"
 

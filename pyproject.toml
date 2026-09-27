@@ -13,8 +13,26 @@ dependencies = [
     "python-dotenv>=1.1.0",
 ]
 
+[project.optional-dependencies]
+# Semantic guardrail: install with `uv sync --extra semantic`.
+# Kept optional because sentence-transformers pulls in PyTorch (a large download).
+semantic = [
+    "chromadb>=1.0.0",
+    "sentence-transformers>=5.0.0",
+]
+
 [dependency-groups]
 dev = [
     "pytest>=9.0.3",
     "pytest-mock>=3.15.1",
+    # Semantic guard tests use an in-memory ChromaDB and a fake encoder (no model download)
+    "chromadb>=1.0.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+filterwarnings = [
+    "error",
+    # Raised inside chromadb itself on Python 3.14; not something this project can fix
+    "ignore:'asyncio.iscoroutinefunction' is deprecated:DeprecationWarning:chromadb",
 ]

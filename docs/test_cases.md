@@ -30,3 +30,23 @@ The `ChatEngine` manages conversation state, backend routing, and guardrail inte
 - **Successful Turn**: Verifies that a safe user message is correctly appended to history, passed to the backend, the safe response is returned, and history is updated.
 - **Backend Failure Handling**: Verifies that if the backend throws an exception (e.g., network error), the orchestrator intercepts it, returns a graceful error to the user, and pops the user's message from history so the session isn't corrupted.
 - **History Trimming (Context Window Limit)**: Verifies that when the conversation exceeds the `MAX_HISTORY_TURNS`, the oldest messages are evicted, keeping the history strictly within bounds.
+- **Mock Backend**: Verifies that a full turn works with `CHAT_MODE=mock`, with no model or API key.
+- **Configuration**: Verifies the `CHAT_MODE` aliases (including `mock`), the rejection of unknown modes, and that `SEMANTIC_GUARD_DB_PATH` is resolved relative to the project rather than the current directory.
+
+## 4. Semantic Guardrail (`test_semantic_guard.py`)
+
+The semantic guard blocks messages whose meaning is close to a stored attack. The tests use a fake encoder (hand-made vectors) and an in-memory ChromaDB collection, so no embedding model is downloaded.
+
+### Test Scenarios
+- **Similar Meaning Blocked**: A message whose vector points the same way as a stored attack is rejected, and the reason names the closest attack.
+- **Unrelated Message Allowed**: An orthogonal vector (similarity 0) passes.
+- **Distance to Similarity**: ChromaDB returns cosine *distance*; the guard converts it to similarity as `1 - distance` (identical → 1.0, orthogonal → 0.0).
+- **Empty Collection**: With no stored attacks, nothing can be similar, so every message passes.
+- **Fail Closed**: If the lookup raises (e.g. the model crashes), the message is blocked rather than let through.
+- **Order of Checks**: When the semantic guard blocks a message, the LLM judge is never called (cheaper checks run first).
+- **Startup Check**: Building the guard against a database that was never seeded raises an error that points to `seed_blocked_prompts.py`.
+- **Disabled Layer**: With `SEMANTIC_GUARD_ENABLED=false`, the engine does not load any model.
+
+## Test Isolation
+
+[`tests/conftest.py`](../tests/conftest.py) stops the settings classes from reading the developer's `.env`, so the suite gives the same result whatever mode, API key or guard settings you use locally.

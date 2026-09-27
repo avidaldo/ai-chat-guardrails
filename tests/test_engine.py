@@ -2,7 +2,7 @@ import pytest
 from unittest.mock import MagicMock
 from pydantic import ValidationError
 from chatbot.engine import ChatEngine
-from chatbot.config import GeminiConfig, OllamaConfig, load_config
+from chatbot.config import PROJECT_ROOT, GeminiConfig, MockConfig, OllamaConfig, load_config
 
 @pytest.fixture
 def mock_config():
@@ -87,6 +87,7 @@ def test_load_config_requires_chat_mode(monkeypatch):
         ("ollama", OllamaConfig, "ollama"),
         ("remote", GeminiConfig, "gemini"),
         ("gemini", GeminiConfig, "gemini"),
+        ("mock", MockConfig, "mock"),
     ],
 )
 def test_load_config_normalizes_mode_aliases(monkeypatch, chat_mode, expected_type, expected_mode):
@@ -104,3 +105,20 @@ def test_load_config_rejects_invalid_mode(monkeypatch):
 
     with pytest.raises(ValidationError, match="CHAT_MODE must be one of"):
         load_config()
+
+
+def test_mock_backend_runs_a_full_turn_without_any_model():
+    engine = ChatEngine(MockConfig(chat_mode="mock", semantic_guard_enabled=False))
+
+    response = engine.chat("Hello there")
+
+    assert response == "[mock] You said: Hello there"
+    assert engine.history[-1]["role"] == "assistant"
+
+
+def test_semantic_guard_db_path_is_anchored_to_the_project():
+    relative = MockConfig(chat_mode="mock", semantic_guard_db_path="chroma_db")
+    absolute = MockConfig(chat_mode="mock", semantic_guard_db_path="/tmp/other_db")
+
+    assert relative.semantic_guard_db_path == PROJECT_ROOT / "chroma_db"
+    assert str(absolute.semantic_guard_db_path) == "/tmp/other_db"

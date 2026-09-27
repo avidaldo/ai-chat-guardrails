@@ -29,6 +29,12 @@ def _build_backend(config: BaseChatConfig, system_prompt: str) -> "BackendProtoc
             api_key=config.api_key,
             system_prompt=system_prompt,
         )
+    elif config.mode == "mock":
+        from chatbot.backends.mock import MockBackend
+        return MockBackend(
+            model=config.model_name,
+            system_prompt=system_prompt,
+        )
     else:
         from chatbot.backends.ollama import OllamaBackend
         return OllamaBackend(
