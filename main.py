@@ -25,7 +25,8 @@ def _print_config_error(error: Exception) -> None:
         missing_chat_mode = any(issue["loc"] == ("chat_mode",) for issue in error.errors())
         if missing_chat_mode and not (PROJECT_ROOT / ".env").exists():
             print("❌ Configuration error: missing .env file.")
-            print("   Copy .env.local.example to .env for Ollama, .env.remote.example for Gemini,")
+            print("   Copy .env.local.example to .env for a local model (Ollama),")
+            print("   .env.remote.example for a hosted one (Gemini),")
             print("   or .env.mock.example to try the guardrails without any model.")
             print("   Then edit .env and run the program again.")
             return
@@ -49,7 +50,7 @@ def main() -> None:
     try:
         engine.check_connection()
     except Exception as e:
-        print(f"❌ Could not connect to the model: {e}")
+        print(f"❌ Could not use the model: {e}")
         return
 
     print(f"\n🤖  Guardrailed Chatbot  |  Mode: {config.mode.upper()}")

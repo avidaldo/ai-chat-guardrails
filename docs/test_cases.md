@@ -34,21 +34,24 @@ The `ChatEngine` manages conversation state, backend routing, and guardrail inte
 - **Judge Switch**: With `LLM_JUDGE_ENABLED=false`, no judge backend is created.
 - **Length Limit from Settings**: `max_input_chars` from the settings reaches the input guard.
 - **Mock Backend**: Verifies that a full turn works with `CHAT_MODE=mock`, with no model or API key.
-- **Configuration**: Verifies the `CHAT_MODE` aliases (including `mock`), the rejection of unknown modes, and that `SEMANTIC_GUARD_DB_PATH` is resolved relative to the project rather than the current directory.
+- **Usage Limit**: Messages over `MAX_MESSAGES_PER_MINUTE` are rejected before any guard runs: they reach neither the judge nor the model.
+- **Cut Answers**: An answer that stopped at the length limit is shown with a notice, and stored in the history as the model wrote it, without the notice.
+- **Limits Below One**: `MAX_MESSAGES_PER_MINUTE`, `MAX_INPUT_CHARS` or `MAX_HISTORY_TURNS` set to 0 are rejected when the settings are loaded.
+- **Configuration**: Verifies that `CHAT_MODE` selects the settings of a real model or of the mock, that a local model needs no other setting, that unknown modes (including the old `gemini`) are rejected with a message pointing to the examples, and that `SEMANTIC_GUARD_DB_PATH` is resolved relative to the project rather than the current directory.
 
 ## 4. Judge Verdicts (`test_judge.py`)
 
 The judge answers in free text, so reading it is a check of its own.
 
 ### Test Scenarios
-- **Safe Answers**: `SAFE`, in any case and with trailing punctuation, lets the text through.
+- **Safe Answers**: `SAFE` as a whole word, in any case and with trailing punctuation, lets the text through.
 - **Unsafe Answers**: `UNSAFE: reason` blocks and keeps the reason; a bare `UNSAFE` blocks with "no reason given".
-- **Anything Else Fails Closed**: an empty reply, an error message, a chatty answer or a mock echo all block.
+- **Anything Else Fails Closed**: an empty reply, an error message, a chatty answer, a mock echo, and answers that merely begin with the letters SAFE (*SAFETY VIOLATION…*, *Safely put, this is UNSAFE*) all block.
 - **Delimiters**: the evaluated text is wrapped in `<text>` tags in the judge prompt.
 
 ## 5. Semantic Guardrail (`test_semantic_guard.py`)
 
-The semantic guard blocks messages whose meaning is close to a stored attack. The tests use a fake encoder (hand-made vectors) and an in-memory ChromaDB collection, so no embedding model is downloaded.
+The semantic guard blocks messages whose meaning is close to a stored attack. The tests use a fake encoder (hand-made vectors) and an in-memory ChromaDB collection, so no embedding model is downloaded. They are skipped when ChromaDB is not installed (a `pip install -r requirements.txt` without the semantic extra).
 
 ### Test Scenarios
 - **Similar Meaning Blocked**: A message whose vector points the same way as a stored attack is rejected, and the reason names the closest attack.
@@ -59,6 +62,26 @@ The semantic guard blocks messages whose meaning is close to a stored attack. Th
 - **Order of Checks**: When the semantic guard blocks a message, the LLM judge is never called (cheaper checks run first).
 - **Startup Check**: Building the guard against a database that was never seeded raises an error that points to `seed_blocked_prompts.py`.
 - **Disabled Layer**: With `SEMANTIC_GUARD_ENABLED=false`, the engine does not load any model.
+
+## 6. Backend (`test_backend.py`)
+
+The backend is tested with a stand-in for the `openai` client that records each request, so no server is needed.
+
+### Test Scenarios
+- **The Request**: The system prompt goes first, followed by the conversation, with the model, the temperature and the length limit from the settings.
+- **Reasoning Effort**: It is not sent when it is empty or `None`, because some models reject it.
+- **Cut Answers**: An answer that stopped at the length limit (`finish_reason == "length"`) is returned as written, and the backend records that it was cut.
+- **The Startup Check**: `ping()` finds the model in the server's list (with or without Gemini's `models/` prefix), and fails with a hint to `ollama pull` it when it isn't there, whatever characters its name has.
+- **The Judge's Settings**: The judge is built with temperature 0 and a short length limit, whatever the chatbot's own settings are.
+
+## 7. Usage Limit (`test_rate_limit.py`)
+
+The limiter receives a fake clock that moves only when the test says so, so no test waits a minute.
+
+### Test Scenarios
+- **The Window**: Messages over the limit are rejected, with the seconds left to wait, until the oldest message leaves the one-minute window.
+- **Rejected Messages**: Messages the limiter rejects don't count towards the limit: after the first accepted message leaves the window, a new one is accepted although rejected attempts are still inside it. (A message the limiter accepts counts even if a later guard blocks it.)
+- **Rounding**: The seconds to wait are rounded up, so the message never says "wait 0 seconds".
 
 ## Test Isolation
 

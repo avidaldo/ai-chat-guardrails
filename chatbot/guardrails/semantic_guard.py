@@ -56,7 +56,8 @@ def load_encoder(model_name: str) -> Callable[[str], Sequence[float]]:
     try:
         from sentence_transformers import SentenceTransformer
     except ImportError as error:
-        raise RuntimeError("The semantic guard needs extra packages: run `uv sync --extra semantic`.") from error
+        raise RuntimeError("The semantic guard needs extra packages: run `uv sync --extra semantic`, or uncomment "
+                           "their two lines in requirements.txt and install it again.") from error
 
     model = SentenceTransformer(model_name)
     return lambda text: model.encode(text, normalize_embeddings=True).tolist()
@@ -67,7 +68,8 @@ def open_database(config: BaseChatConfig) -> Any:
     try:
         import chromadb
     except ImportError as error:
-        raise RuntimeError("The semantic guard needs extra packages: run `uv sync --extra semantic`.") from error
+        raise RuntimeError("The semantic guard needs extra packages: run `uv sync --extra semantic`, or uncomment "
+                           "their two lines in requirements.txt and install it again.") from error
 
     return chromadb.PersistentClient(path=str(config.semantic_guard_db_path))
 

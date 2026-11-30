@@ -4,28 +4,26 @@ version = "0.1.0"
 description = "Didactic example: conversational chatbot with input/output guardrails"
 requires-python = ">=3.13"
 dependencies = [
-    # Official Google Gemini SDK
-    "google-genai>=1.10.0",
-    # Official Python client for Ollama (local model server)
-    "ollama>=0.4.0",
+    # Client for any chat-completions server: Ollama and other local servers, and many hosted providers
+    "openai>=3.60",
     # Typed settings read from .env (it uses python-dotenv internally)
-    "pydantic-settings>=2.13.1",
+    "pydantic-settings>=2.16",
 ]
 
 [project.optional-dependencies]
 # Semantic guardrail: install with `uv sync --extra semantic`.
 # Kept optional because sentence-transformers pulls in PyTorch (a large download).
 semantic = [
-    "chromadb>=1.0.0",
-    "sentence-transformers>=5.0.0",
+    "chromadb>=1.5",
+    "sentence-transformers>=6.0",
 ]
 
 [dependency-groups]
 dev = [
-    "pytest>=9.0.3",
-    "pytest-mock>=3.15.1",
+    "pytest>=9.2",
+    "pytest-mock>=3.17",
     # Semantic guard tests use an in-memory ChromaDB and a fake encoder (no model download)
-    "chromadb>=1.0.0",
+    "chromadb>=1.5",
 ]
 
 [tool.pytest.ini_options]

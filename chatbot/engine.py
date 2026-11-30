@@ -10,6 +10,8 @@ each other, and main.py only knows about this module.
 Message flow for each turn:
     user input
         ↓
+    [rate_limiter.check()]    ← reject if the conversation sent too many messages in the last minute
+        ↓ (if ok)
     [input_guard.validate()]  ← reject if unsafe (rules, optional semantic guard, optional LLM judge)
         ↓ (if ok)
     history.append(user message)
@@ -30,7 +32,11 @@ from history so the next turn starts from a clean state.
 from chatbot.config import BaseChatConfig
 from chatbot.backends.factory import create_backend, create_judge_backend
 from chatbot.guardrails import input_guard, output_guard
+from chatbot.guardrails.rate_limit import RateLimiter
 from chatbot.guardrails.semantic_guard import SemanticGuard
+
+# Shown after an answer that reached MAX_OUTPUT_TOKENS, because a cut answer looks like a complete one.
+CUT_NOTICE = "[The answer was cut: it reached the maximum length.]"
 
 
 class ChatEngine:
@@ -47,9 +53,10 @@ class ChatEngine:
 
     def __init__(self, config: BaseChatConfig) -> None:
         self.config = config
-        # History is a list of {"role": ..., "content": ...} dicts.
-        # Roles: "user" for user messages; backend.assistant_role for bot messages.
+        # History is a list of {"role": ..., "content": ...} dicts: "user" for the user's messages,
+        # "assistant" for the model's answers, as the chat-completions protocol names them.
         self.history: list[dict] = []
+        self.rate_limiter = RateLimiter(config.max_messages_per_minute)
         self.backend = create_backend(config)
         self.judge_backend = create_judge_backend(config) if config.llm_judge_enabled else None
         # Built once here, not per message: loading an embedding model takes seconds.
@@ -102,6 +109,12 @@ class ChatEngine:
 
         llm_judge = ask_judge if self.judge_backend else None
 
+        # ── STEP 0: USAGE LIMIT ─────────────────────────────────────────────
+        # First and cheapest: a message over the limit costs nothing, not even the other checks.
+        ok, reason = self.rate_limiter.check(user_input)
+        if not ok:
+            return f"⚠️  {reason}"
+
         # ── STEP 1: INPUT GUARDRAIL ─────────────────────────────────────────
         semantic_check = self.semantic_guard.check if self.semantic_guard else None
         ok, reason = input_guard.validate(user_input, llm_judge, semantic_check, self.config.max_input_chars)
@@ -126,8 +139,8 @@ class ChatEngine:
             return f"⚠️  {result}"
 
         # ── STEP 5: SAVE RESPONSE AND RETURN ────────────────────────────────
-        # Each backend declares its own assistant role name (e.g. "model" for
-        # Gemini, "assistant" for Ollama). We use that to stay consistent.
-        self.history.append({"role": self.backend.assistant_role, "content": result})
-
+        self.history.append({"role": "assistant", "content": result})
+        if self.backend.last_answer_was_cut:
+            # Shown to the user, but kept out of the history: the model never wrote it.
+            return f"{result}\n{CUT_NOTICE}"
         return result

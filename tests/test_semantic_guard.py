@@ -1,7 +1,9 @@
 import uuid
 
-import chromadb
 import pytest
+
+# Optional: installed by `uv sync` (dev group) or `uv sync --extra semantic`; the tests are skipped without it.
+chromadb = pytest.importorskip("chromadb")
 
 from chatbot.config import MockConfig
 from chatbot.engine import ChatEngine

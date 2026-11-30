@@ -14,11 +14,10 @@ guardrails you try in mock mode are the rule-based and semantic ones.
 
 
 class MockBackend:
-    assistant_role: str = "assistant"
-
     def __init__(self, model: str, system_prompt: str) -> None:
         self.model = model
         self.system_prompt = system_prompt
+        self.last_answer_was_cut = False
 
     def ping(self) -> None:
         """Nothing to connect to, so the check always succeeds."""

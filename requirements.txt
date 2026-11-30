@@ -1,0 +1,11 @@
+# The same direct dependencies as pyproject.toml, for pip or conda: pip install -r requirements.txt
+openai>=3.60
+pydantic-settings>=2.16
+
+# The tests (pytest): they need no model and no key
+pytest>=9.2
+pytest-mock>=3.17
+
+# Level 3, the semantic guard: uncomment both. sentence-transformers pulls in PyTorch, a large download.
+# chromadb>=1.5
+# sentence-transformers>=6.0
