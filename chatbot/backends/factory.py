@@ -28,7 +28,7 @@ def create_judge_backend(config: BaseChatConfig) -> "BackendProtocol":
 
 
 def _build_backend(config: BaseChatConfig, system_prompt: str, for_judge: bool) -> "BackendProtocol":
-    if config.mode == "mock":
+    if config.mode == "mock": # TODO: Is this not breaking open-closed principle?
         from chatbot.backends.mock import MockBackend
         return MockBackend(model=config.model_name, system_prompt=system_prompt)
 

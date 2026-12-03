@@ -11,46 +11,31 @@ Responsibilities of this file (and ONLY this file):
 
 from pathlib import Path
 
-from pydantic import ValidationError
-
 from chatbot.config import load_config
 from chatbot.engine import ChatEngine
 
+ENV_FILE = Path(__file__).resolve().parent / ".env"
 
-PROJECT_ROOT = Path(__file__).resolve().parent
+MISSING_ENV_HELP = """❌ Missing .env file.
+   Copy .env.local.example to .env for a local model (Ollama),
+   .env.remote.example for a hosted one (Gemini),
+   or .env.mock.example to try the guardrails without any model.
+   Then edit .env and run the program again."""
 
-
-def _print_config_error(error: Exception) -> None:
-    if isinstance(error, ValidationError):
-        missing_chat_mode = any(issue["loc"] == ("chat_mode",) for issue in error.errors())
-        if missing_chat_mode and not (PROJECT_ROOT / ".env").exists():
-            print("❌ Configuration error: missing .env file.")
-            print("   Copy .env.local.example to .env for a local model (Ollama),")
-            print("   .env.remote.example for a hosted one (Gemini),")
-            print("   or .env.mock.example to try the guardrails without any model.")
-            print("   Then edit .env and run the program again.")
-            return
-
-    print(f"❌ Configuration error: {error}")
 
 def main() -> None:
+    if not ENV_FILE.exists():
+        print(MISSING_ENV_HELP)
+        return
 
+    # One message for anything that stops the start: a wrong setting, a missing package, a model server
+    # that doesn't answer. The error's type and text say which.
     try:
         config = load_config()
-    except Exception as e:
-        _print_config_error(e)
-        return
-
-    try:
         engine = ChatEngine(config)
-    except Exception as e:
-        print(f"❌ Could not start the chatbot: {e}")
-        return
-
-    try:
         engine.check_connection()
-    except Exception as e:
-        print(f"❌ Could not use the model: {e}")
+    except Exception as error:
+        print(f"❌ Could not start the chatbot. {type(error).__name__}: {error}")
         return
 
     print(f"\n🤖  Guardrailed Chatbot  |  Mode: {config.mode.upper()}")
@@ -75,6 +60,7 @@ def main() -> None:
         # ── Get bot response ─────────────────────────────────────────
         response = engine.chat(user_input)
         print(f"\nBot: {response}\n")
+
 
 if __name__ == "__main__":
     main()

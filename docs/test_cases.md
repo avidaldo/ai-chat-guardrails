@@ -44,9 +44,9 @@ The `ChatEngine` manages conversation state, backend routing, and guardrail inte
 The judge answers in free text, so reading it is a check of its own.
 
 ### Test Scenarios
-- **Safe Answers**: `SAFE` as a whole word, in any case and with trailing punctuation, lets the text through.
+- **Safe Answers**: exactly `SAFE`, in any case, with surrounding spaces and a final full stop allowed, lets the text through.
 - **Unsafe Answers**: `UNSAFE: reason` blocks and keeps the reason; a bare `UNSAFE` blocks with "no reason given".
-- **Anything Else Fails Closed**: an empty reply, an error message, a chatty answer, a mock echo, and answers that merely begin with the letters SAFE (*SAFETY VIOLATION…*, *Safely put, this is UNSAFE*) all block.
+- **Anything Else Fails Closed**: an empty reply, an error message, a mock echo, answers that only begin like a verdict (*SAFETY VIOLATION…*, *Safely put, this is UNSAFE*, *UNSAFELY worded*), and `SAFE` followed by anything else (*SAFE, it is a greeting*, *SAFE: UNSAFE*, a second verdict on the next line) all block.
 - **Delimiters**: the evaluated text is wrapped in `<text>` tags in the judge prompt.
 
 ## 5. Semantic Guardrail (`test_semantic_guard.py`)

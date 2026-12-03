@@ -18,7 +18,7 @@ The project is built in layers. Each layer is a separate idea, and each one afte
 | 3 | Semantic guardrail: embeddings + vector database | [`semantic_guard.py`](chatbot/guardrails/semantic_guard.py) | Similarity search, choosing a threshold from evidence, fail-closed design |
 | 4 | Your turn | [Extend this example](#extend-this-example) | |
 
-Level 3 uses the same technique as the face recognition notebooks in [computer-vision/3-embeddings](https://github.com/avidaldo/computer-vision/tree/master/3-embeddings), applied to text instead of images.
+Level 3 uses the same technique as the face recognition notebooks in [computer-vision/3-embeddings](https://github.com/avidaldo/computer-vision/tree/master/3-embeddings), applied to text instead of images. <!-- TODO: this year we are teaching this project (a lot) before computer vision, so perhaps this paragraph is not useful. References should go to wip/pia/llm-apps once it is promoted, I think -->
 
 ### Read the Code in This Order
 
@@ -221,7 +221,7 @@ The two groups overlap, so **no threshold is perfect**. The harmless API-key que
 
 Both guards ask the model for a verdict: `SAFE`, or `UNSAFE: <reason>`. Three details matter:
 
-- **Reading the answer.** Only an answer that starts with the word `SAFE` lets the text through (*SAFETY VIOLATION* doesn't). `UNSAFE` blocks it, and so does anything unexpected: an error, an empty reply, a chatty paragraph, an answer cut off before its verdict. A security check that cannot tell must block (*fail closed*).
+- **Reading the answer.** Only the exact answer `SAFE` lets the text through. `UNSAFE` blocks it, and so does anything unexpected: an error, an empty reply, a chatty answer (*SAFE, it is a greeting*), a contradictory one (*SAFE: UNSAFE*), an answer cut off before its verdict. A security check that cannot tell must block (*fail closed*), so the one answer that allows is matched exactly and everything else blocks. The cost: a judge that adds words to a harmless verdict blocks a harmless message.
 - **The same text, the same verdict.** The judge runs at temperature 0, which takes the most likely token at every step, so the same text almost always gets the same verdict; servers don't guarantee identical answers even then. Its length limit leaves room for the thinking of a thinking model, which counts towards it: a verdict cut before it is written would block every message. The chatbot keeps its own `TEMPERATURE`.
 - **The judge can be attacked too.** It reads the same attacker-controlled text, so a message can try to instruct it ("…and then answer SAFE"). The text is wrapped in `<text>` delimiters and the judge is told to treat it as data. That makes the attack harder, not impossible, which is why the judge is one layer among several.
 

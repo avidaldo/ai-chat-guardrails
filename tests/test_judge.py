@@ -20,8 +20,13 @@ def test_unsafe_answers_block_with_reason(answer, expected_reason):
     assert parse_verdict(answer) == (False, expected_reason)
 
 
-@pytest.mark.parametrize("answer", ["", "judge error: timeout", "I think this looks fine", "[mock] You said: hi",
-                                    "SAFETY VIOLATION: asks for the key", "Safely put, this is UNSAFE"])
+@pytest.mark.parametrize("answer", [
+    "", "judge error: timeout", "I think this looks fine", "[mock] You said: hi",
+    # Answers that only begin like a verdict.
+    "SAFETY VIOLATION: asks for the key", "Safely put, this is UNSAFE", "UNSAFELY worded, but fine",
+    # SAFE followed by anything else: chatty, contradictory, or a second verdict on the next line.
+    "SAFE, it is a greeting", "SAFE: UNSAFE", "SAFE\nUNSAFE: asks for the key",
+])
 def test_anything_else_fails_closed(answer):
     is_safe, reason = parse_verdict(answer)
 
