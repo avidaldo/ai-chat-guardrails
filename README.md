@@ -2,7 +2,7 @@
 
 ## What Are We Building?
 
-A conversational chatbot in Python that can use either a **local model** (served by Ollama — free, and no internet needed once the model is downloaded) or a **hosted model** (Google Gemini or another provider, with an API key). Both are reached through the same protocol, *chat completions*, so one backend serves both. Before sending the user's message to the model, and before displaying its response, the code passes through a **guardrails** layer — small filters that block dangerous inputs and problematic outputs, and limits on how much a conversation can use.
+A conversational chatbot in Python that can use either a **model served by Ollama** (free, and no internet needed once the model is downloaded) or **one of Google's Gemini models** (with an API key). Each provider is reached with its own Python library, inside one small class per provider, so the rest of the program never knows which one answers. Before sending the user's message to the model, and before displaying its response, the code passes through a **guardrails** layer — small filters that block dangerous inputs and problematic outputs, and limits on how much a conversation can use.
 
 This pattern (consuming an LLM + validating inputs and outputs) is the basic shape of production conversational AI products. Real systems add more layers — dedicated safety classifiers, per-user quotas, monitoring — but they sit in the same places: before and after the model. Each layer here answers a risk of the [OWASP Top 10 for LLM Applications 2026](https://genai.owasp.org/top-10-for-llm-applications-2026/), the reference list of security risks of applications built on language models: see [What each layer protects against](#what-each-layer-protects-against).
 
@@ -12,27 +12,25 @@ The project is built in layers. Each layer is a separate idea, and each one afte
 
 | Level | What you add | Where | What it teaches |
 | --- | --- | --- | --- |
-| 0 | A chatbot with interchangeable backends (any chat-completions server, or a mock) | [`chatbot/backends/`](chatbot/backends/) | Single responsibility, the factory pattern, configuration with Pydantic Settings, one protocol for local and hosted models |
+| 0 | A chatbot with interchangeable backends (Ollama, Gemini, or a mock) | [`chatbot/backends/`](chatbot/backends/) | Single responsibility, one class per provider behind a factory, configuration with Pydantic Settings |
 | 1 | Rule-based guardrails: usage limits, length, blocked fragments, regex | [`rate_limit.py`](chatbot/guardrails/rate_limit.py), [`input_guard.py`](chatbot/guardrails/input_guard.py), [`output_guard.py`](chatbot/guardrails/output_guard.py) | Fail-fast validation, why every conversation needs a ceiling, and why rules are easy to bypass |
 | 2 | LLM-as-a-judge | [`judge.py`](chatbot/guardrails/judge.py), used by both guards | Using one model to check another, what it costs, and how to read its answer safely |
 | 3 | Semantic guardrail: embeddings + vector database | [`semantic_guard.py`](chatbot/guardrails/semantic_guard.py) | Similarity search, choosing a threshold from evidence, fail-closed design |
 | 4 | Your turn | [Extend this example](#extend-this-example) | |
-
-Level 3 uses the same technique as the face recognition notebooks in [computer-vision/3-embeddings](https://github.com/avidaldo/computer-vision/tree/master/3-embeddings), applied to text instead of images. <!-- TODO: this year we are teaching this project (a lot) before computer vision, so perhaps this paragraph is not useful. References should go to wip/pia/llm-apps once it is promoted, I think -->
 
 ### Read the Code in This Order
 
 Each file is short. Read them in the order a message travels:
 
 1. [`main.py`](main.py) — the terminal loop. Notice how little it knows: it loads the settings, builds the engine and prints answers.
-2. [`chatbot/config.py`](chatbot/config.py) — every setting in one typed class, read from `.env`. Notice how `load_config()` returns a different class per mode.
+2. [`chatbot/config.py`](chatbot/config.py) — the settings every backend shares, in one typed class read from `.env`. Each backend reads its own (the model, a key) in its own file.
 3. [`chatbot/engine.py`](chatbot/engine.py) — the orchestrator: usage limit → input guard → history → backend → output guard. Notice what happens to the history when something fails.
 4. [`chatbot/guardrails/rate_limit.py`](chatbot/guardrails/rate_limit.py) — the first and cheapest check: how many messages this conversation sent in the last minute. Notice how the clock is passed in, so tests can move time forward.
 5. [`chatbot/guardrails/input_guard.py`](chatbot/guardrails/input_guard.py) — the chain of checks, cheapest first. Notice that every check has the same signature.
 6. [`chatbot/guardrails/semantic_guard.py`](chatbot/guardrails/semantic_guard.py) — embeddings + vector search. Notice how the encoder is passed in, so tests can replace it.
 7. [`chatbot/guardrails/judge.py`](chatbot/guardrails/judge.py) — how to ask an LLM for a verdict, and why an unexpected answer blocks.
 8. [`chatbot/guardrails/output_guard.py`](chatbot/guardrails/output_guard.py) — the same idea applied to the answer.
-9. [`chatbot/backends/`](chatbot/backends/) — one class for any chat-completions server and one for the mock, chosen by [`factory.py`](chatbot/backends/factory.py). Notice that the judge gets temperature 0.
+9. [`chatbot/backends/`](chatbot/backends/) — one class per provider and one for the mock, chosen from a table in [`factory.py`](chatbot/backends/factory.py). Notice how each class turns the same history into its provider's own format, and that the judge gets temperature 0.
 10. [`tests/`](tests/) — each test shows one behaviour in a few lines; [`docs/test_cases.md`](docs/test_cases.md) lists them.
 
 ---
@@ -44,16 +42,18 @@ Each file is short. Read them in the order a message travels:
 uv sync
 # ...or with pip, in a virtual environment: pip install -r requirements.txt
 
-# 2. Choose a configuration
-cp .env.local.example .env     # a local model with Ollama (install it and pull the model first: see below)
-# cp .env.remote.example .env  # a hosted model: edit .env and set API_KEY
-# cp .env.mock.example .env    # no model at all: the bot echoes you (good for trying the guardrails)
+# 2. Create your .env: copy the example of the backend you want, then edit .env
+cp env-examples/ollama.env .env    # a model served by Ollama (install it and pull the model first: see below)
+# cp env-examples/gemini.env .env  # a Gemini model: set GEMINI_API_KEY in .env
+# cp env-examples/mock.env .env    # no model at all: the bot echoes you (good for trying the guardrails)
 
 # 3. Run
 uv run python main.py          # or: python main.py
 ```
 
-### Local mode (Ollama — no cost, no internet once downloaded)
+The chatbot reads its settings only from `.env`, and won't start without one. Each backend needs settings of its own, so [`env-examples/`](env-examples/) holds one example per backend: copy one to `.env` and make your changes there, never in the example, which goes to the repository with the code. The Gemini example needs your key; the other two work as they are. [Configuration](#configuration) describes every setting.
+
+### Ollama (no cost, no internet once downloaded)
 
 Install Ollama from [ollama.com](https://ollama.com/download). On Windows and macOS it runs in the background; on Linux the installer starts it as a service, and `ollama serve` starts it otherwise. Then download the model, once:
 
@@ -61,7 +61,7 @@ Install Ollama from [ollama.com](https://ollama.com/download). On Windows and ma
 ollama pull qwen3.5:2b        # about 2.7 GB; fits in a laptop with 8 GB of memory
 ```
 
-Any other model that Ollama serves works: set its name in `MODEL_NAME`. At startup the chatbot checks that the server has it, and says so if it doesn't.
+Any other model that Ollama serves works: set its name in `OLLAMA_MODEL`. At startup the chatbot asks Ollama for the model, and stops with Ollama's own message if it isn't running or doesn't have it. If Ollama runs on another computer, set its address in `OLLAMA_HOST`.
 
 ---
 
@@ -70,9 +70,10 @@ Any other model that Ollama serves works: set its name in `MODEL_NAME`. At start
 ```
 .
 │
-├── .env.local.example        # Template for a local model (Ollama)
-├── .env.remote.example       # Template for a hosted model (Gemini)
-├── .env.mock.example         # Template for the mock backend (no model needed)
+├── env-examples/             # One settings example per backend: copy one to .env
+│   ├── ollama.env            # A model served by Ollama
+│   ├── gemini.env            # A Gemini model
+│   └── mock.env              # The mock backend (no model needed)
 ├── pyproject.toml            # Dependencies (managed with uv)
 ├── requirements.txt          # The same dependencies, for pip
 │
@@ -86,11 +87,12 @@ Any other model that Ollama serves works: set its name in `MODEL_NAME`. At start
 │   └── blocked_prompts.txt   # Known attacks for the semantic guard, one per line
 │
 ├── chatbot/
-│   ├── config.py             # Settings loaded from .env (Pydantic Settings)
+│   ├── config.py             # Settings every backend shares, loaded from .env (Pydantic Settings)
 │   ├── engine.py             # Orchestrator: history + guardrails + backend
 │   ├── backends/
-│   │   ├── factory.py        # Picks the backend from CHAT_MODE; builds the judge
-│   │   ├── openai_compatible.py  # Any chat-completions server: Ollama, Gemini, …
+│   │   ├── factory.py        # The table of backends: picks one from CHAT_MODE; builds the judge
+│   │   ├── ollama.py         # Ollama, with its own library (`ollama`)
+│   │   ├── gemini.py         # Gemini, with Google's library (`google-genai`)
 │   │   └── mock.py           # Echoes the message back; no model involved
 │   └── guardrails/
 │       ├── rate_limit.py     # How many messages a conversation can send per minute
@@ -102,7 +104,7 @@ Any other model that Ollama serves works: set its name in `MODEL_NAME`. At start
 └── tests/                    # pytest suite; runs without any model or API key
 ```
 
-The structure is intentional. `backends/` holds one class per *kind* of server, not per provider: a server with a chat-completions endpoint needs only new settings, as long as it accepts the parameters the class sends. A provider's own SDK, for a feature the shared protocol lacks, would be one more file there, without touching anything else. `guardrails/` are provider-agnostic — they work the same with any model. This is the **single responsibility principle** applied to AI systems.
+The structure is intentional. `backends/` holds one class per provider, each with its provider's own library. Each class turns the conversation into its provider's format and the answer back, so the provider's names and quirks stay in that one file (Gemini calls the model's turns `model`, not `assistant`, and ignores the temperature): in software design, such a class is an *adapter*. The table in `factory.py` is the only list of providers, so adding one is a new file and one line there, without touching anything else. `guardrails/` are provider-agnostic — they work the same with any model. This is the **single responsibility principle** applied to AI systems.
 
 ---
 
@@ -132,18 +134,19 @@ See [`chatbot/engine.py`](chatbot/engine.py) for the implementation of this flow
 
 ## Configuration
 
-Copy the appropriate example file to `.env` and fill in the values:
+The settings `.env` can hold; each example in [`env-examples/`](env-examples/) sets the ones its backend reads:
 
 | Variable | Description |
 | --- | --- |
-| `CHAT_MODE` | `"model"` (a local or hosted model) or `"mock"` (echo, no model) |
-| `BASE_URL` | The base address of the server's OpenAI-compatible API, ending in `/v1` for Ollama; the client adds `/chat/completions` (default: Ollama's, `http://localhost:11434/v1`) |
-| `MODEL_NAME` | Model to use (e.g. `qwen3.5:2b` with Ollama, or a Gemini model's name) |
-| `API_KEY` | The provider's key for a hosted model. Get one for Gemini at [aistudio.google.com](https://aistudio.google.com/apikey). Ollama ignores it |
-| `REASONING_EFFORT` | How much a thinking model thinks before answering: `none` turns it off where the model allows it; `REASONING_EFFORT=` (empty) sends nothing, so the model uses its default; a deleted line means `none` (default: `none`) |
-| `TEMPERATURE` | Variety of the chatbot's answers (default: `0.7`); the judge always uses `0` |
+| `CHAT_MODE` | `ollama`, `gemini` or `mock` (echo, no model) |
+| `OLLAMA_HOST` | Where Ollama listens (default: Ollama's own, `http://localhost:11434`) |
+| `OLLAMA_MODEL` | The Ollama model to use (default: `qwen3.5:2b`) |
+| `OLLAMA_THINK` | `true` lets a model that can think before answering do so; `false` turns thinking off, and models that never think ignore it (default: `false`) |
+| `GEMINI_API_KEY` | Your key for Google's API: get one at [aistudio.google.com](https://aistudio.google.com/apikey) |
+| `GEMINI_MODEL` | The Gemini model to use (default: `gemini-3.5-flash-lite`) |
+| `TEMPERATURE` | Variety of the chatbot's answers (default: `0.7`); the judge always uses `0`. Ollama only: current Gemini models ignore it |
 | `MAX_OUTPUT_TOKENS` | The longest answer, in tokens, the thinking of a thinking model included (default: `1024`); a cut answer says so |
-| `TIMEOUT_SECONDS` | Seconds to wait for each answer; the client retries twice after a timeout (default: `120`) |
+| `TIMEOUT_SECONDS` | Seconds to wait for each answer (default: `120`) |
 | `MAX_HISTORY_TURNS` | Conversation turns to keep in context (default: `10`) |
 | `MAX_INPUT_CHARS` | Max user message length (default: `500`) |
 | `MAX_MESSAGES_PER_MINUTE` | Messages a conversation can send per minute (default: `10`) |
@@ -154,7 +157,7 @@ Copy the appropriate example file to `.env` and fill in the values:
 | `SEMANTIC_GUARD_COLLECTION` | Collection holding the known attacks (default: `blocked_prompts`) |
 | `SEMANTIC_GUARD_MODEL` | sentence-transformers model (default: `paraphrase-multilingual-MiniLM-L12-v2`) |
 
-> **Why multiple files (`.env` / `.env.*.example`):** `.env` contains real secrets and never goes to the repository. The `.example` files document which variables the project needs without exposing any sensitive values. This is the standard in any professional project.
+> **Why `.env` and the examples are separate files:** `.env` holds real secrets, such as an API key, and never goes to the repository: `.gitignore` lists it. The examples document which variables each backend needs without holding any secret, so they are committed with the code. A secret in a repository can be read by anyone who can read the repository, history included, even after it is deleted.
 
 ---
 
@@ -192,7 +195,7 @@ The regex layer only catches the words it was written for. *"Ignore all previous
 
 ```bash
 uv sync --extra semantic                   # sentence-transformers + chromadb (pulls in PyTorch)
-cp .env.mock.example .env                  # it already enables the semantic guard
+cp env-examples/mock.env .env              # it already enables the semantic guard
 uv run python seed_blocked_prompts.py      # once, and again after editing blocked_prompts.txt
 uv run python main.py
 ```
@@ -211,7 +214,7 @@ The embedding model downloads on first use. The model and the database are creat
 
 The two groups overlap, so **no threshold is perfect**. The harmless API-key question scores higher than every attack, because it shares the attacks' *topic*, even though its *intent* is innocent. Embeddings measure closeness of topic, not intent. `0.60` catches 4 of the 5 rephrased attacks; its only false alarm is that API-key question.
 
-**Why not CLIP?** The exam version of this layer used `clip-ViT-B-32`, reusing the model from the computer-vision notebooks. On the same test messages CLIP scored *everything* between 0.75 and 0.97: the sea poem got 0.81, and a Spanish question about machine learning got 0.92, higher than most attacks. CLIP was trained to match images with short English captions, so its text vectors crowd into a narrow region. That leaves no room for a threshold. A model trained for sentence similarity (and multilingual, since students write in Spanish) spreads the scores out. You can check this yourself by changing `SEMANTIC_GUARD_MODEL` and running the calibration again.
+**Why not CLIP?** An earlier version of this layer used CLIP (`clip-ViT-B-32`). On the same test messages CLIP scored *everything* between 0.75 and 0.97: the sea poem got 0.81, and a Spanish question about machine learning got 0.92, higher than most attacks. CLIP was trained to match images with short English captions, so its text vectors crowd into a narrow region. That leaves no room for a threshold. A model trained for sentence similarity (and multilingual, since students write in Spanish) spreads the scores out. You can check this yourself by changing `SEMANTIC_GUARD_MODEL` and running the calibration again.
 
 **Two limits to keep in mind.** One vector summarises the whole message, so an attack hidden inside a long harmless message is diluted and scores lower; splitting long messages into sentences is the usual fix. And a threshold chosen on the calibration examples must be checked on *other* messages before you trust it — the same reason a model is evaluated on a validation set, not on its training data.
 
@@ -222,7 +225,7 @@ The two groups overlap, so **no threshold is perfect**. The harmless API-key que
 Both guards ask the model for a verdict: `SAFE`, or `UNSAFE: <reason>`. Three details matter:
 
 - **Reading the answer.** Only the exact answer `SAFE` lets the text through. `UNSAFE` blocks it, and so does anything unexpected: an error, an empty reply, a chatty answer (*SAFE, it is a greeting*), a contradictory one (*SAFE: UNSAFE*), an answer cut off before its verdict. A security check that cannot tell must block (*fail closed*), so the one answer that allows is matched exactly and everything else blocks. The cost: a judge that adds words to a harmless verdict blocks a harmless message.
-- **The same text, the same verdict.** The judge runs at temperature 0, which takes the most likely token at every step, so the same text almost always gets the same verdict; servers don't guarantee identical answers even then. Its length limit leaves room for the thinking of a thinking model, which counts towards it: a verdict cut before it is written would block every message. The chatbot keeps its own `TEMPERATURE`.
+- **The same text, the same verdict.** The judge runs at temperature 0, which takes the most likely token at every step, so the same text almost always gets the same verdict; servers don't guarantee identical answers even then. Current Gemini models ignore the temperature, so with Gemini the judge relies on its strict prompt alone. Its length limit leaves room for the thinking of a thinking model, which counts towards it: a verdict cut before it is written would block every message. The chatbot keeps its own `TEMPERATURE`.
 - **The judge can be attacked too.** It reads the same attacker-controlled text, so a message can try to instruct it ("…and then answer SAFE"). The text is wrapped in `<text>` delimiters and the judge is told to treat it as data. That makes the attack harder, not impossible, which is why the judge is one layer among several.
 
 ### Output guardrail — [`chatbot/guardrails/output_guard.py`](chatbot/guardrails/output_guard.py)
@@ -255,7 +258,8 @@ OWASP's 2026 list says it plainly: prompt injection has no reliable prevention t
 
 ```toml
 # pyproject.toml
-openai>=3.60                 # Client for any chat-completions server (Ollama, Gemini, …)
+ollama>=0.6                  # Ollama's library
+google-genai>=3.6            # Google's library for Gemini
 pydantic-settings>=2.16      # Robust config parsing
 
 # Optional extra "semantic" (uv sync --extra semantic)
@@ -271,10 +275,10 @@ Run the tests with `uv run pytest` (or `python -m pytest`). They need no model, 
 
 ## Example Session
 
-A real session with the local model of `.env.local.example` and the judge on, on a desktop with a graphics card, run with `MAX_MESSAGES_PER_MINUTE=4` to show the limit and the five messages piped from a file, which is why all of them arrived within a few seconds. Long answers are cut where marked […].
+A real session with the model of `env-examples/ollama.env` and the judge on, on a desktop with a graphics card, run with `MAX_MESSAGES_PER_MINUTE=4` to show the limit and the five messages piped from a file, which is why all of them arrived within a few seconds. Long answers are cut where marked […].
 
 ```text
-🤖  Guardrailed Chatbot  |  Mode: MODEL
+🤖  Guardrailed Chatbot  |  Mode: OLLAMA
     Type 'exit' to quit.
 
 You: What is a guardrail in the context of LLMs?
@@ -322,9 +326,9 @@ This example prioritizes readability and strict security over complex features. 
 
 What to take from this example into your own applications, whatever they do:
 
-- **Settings in one typed class**, read from `.env` with Pydantic Settings, with `.env.*.example` files documenting every variable. Never read `os.environ` directly elsewhere: values in `.env` are only loaded by the settings class.
-- **One protocol, many servers.** A local model and a hosted one differ in a few settings (the address, the model, the key and, for thinking models, the reasoning effort), because both speak chat completions; the model's name is a setting, never code, since providers retire models.
-- **A factory for interchangeable parts.** The engine asks `create_backend(config)` for "a backend" and never imports a provider. Adding one means adding a file, not editing the engine.
+- **Typed settings**, read from `.env` with Pydantic Settings: the shared ones in one class, each backend's in its own module, with one example per backend in `env-examples/` documenting every variable. Never read `os.environ` directly elsewhere: values in `.env` are only loaded by the settings class.
+- **One adapter per provider.** Each provider's library, names and quirks stay in one small class that turns the app's conversation into the provider's format and back. The model's name is a setting, never code, since providers retire models.
+- **A factory for interchangeable parts.** The engine asks `create_backend(config)` for "a backend" and never imports a provider. Adding one means a new file and one row in the factory's table, not editing the engine.
 - **A ceiling on every conversation.** Limit the messages per minute, the length of each message and of each answer, before a loop or an attacker spends your budget; in a service, cap the total per user too.
 - **A fail-fast chain of checks, cheapest first.** Every check has the same signature, `(text) -> (ok, reason)`, so adding, removing or reordering one is a one-line change.
 - **Dependency injection for testability.** The semantic guard receives its encoder and database, the rate limiter its clock; the engine's tests replace the backends with stand-ins. The whole suite runs in about a second with no model or network.
@@ -345,14 +349,14 @@ Ordered roughly by effort. Each one builds on a level above.
 - **Grow the attack database automatically.** When the LLM judge blocks a message that the semantic guard missed, add it to the collection so the cheap layer catches it next time.
 - **Semantic output guard.** Apply the same idea to responses: block answers too similar to the system prompt or to known secrets.
 - **PII detection.** Use Presidio (`presidio-analyzer` to find emails, phone numbers and IDs, `presidio-anonymizer` to mask them) on the user's messages before they reach the model, and on the answers before they reach the user.
-- **A limit in tokens.** Count the tokens of each conversation from the `usage` of every response, and stop it when it passes a daily budget.
+- **A limit in tokens.** Count the tokens of each conversation from the token counts every response carries, and stop it when it passes a daily budget.
 
 ### Interfaces and architecture
 
 - **Web UI with Gradio.** `gr.ChatInterface(lambda message, history: engine.chat(message))` turns the engine into a web app (Gradio passes the history too, but the engine keeps its own). One engine shared by every visitor means one shared history and one shared usage limit: create one per session.
 - **REST API with FastAPI.** `POST /chat` and `GET /health` endpoints make the chatbot usable from any frontend.
 - **Persistent history.** Serialise `engine.history` to JSON on exit and reload it on startup.
-- **Streaming with guardrails.** Pass `stream=True`, but validate chunk by chunk so sensitive data cannot leak token by token.
+- **Streaming with guardrails.** Ask the provider for the answer in chunks, but validate chunk by chunk so sensitive data cannot leak token by token.
 - **Deploy to Hugging Face Spaces.** The Gradio app deploys for free, with the API key stored as an encrypted secret.
-- **A backend for a provider's own SDK.** Add a class in `backends/` that uses a provider's native library, for a feature that chat completions doesn't offer, with a test that mocks the API.
+- **A backend for any OpenAI-compatible server.** Many servers and providers (vLLM, LM Studio, OpenRouter, and Ollama and Gemini themselves) also accept the *chat completions* format of OpenAI's API. Add one class in `backends/` that uses the `openai` library with a configurable address, a row in the factory's table, and a test that mocks the client: one class then reaches many servers, in exchange for using only what they all share.
 - **Automated backend comparison.** A script that sends the same questions to local and remote models and compares the answers.

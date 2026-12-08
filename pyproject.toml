@@ -4,8 +4,8 @@ version = "0.1.0"
 description = "Didactic example: conversational chatbot with input/output guardrails"
 requires-python = ">=3.13"
 dependencies = [
-    # Client for any chat-completions server: Ollama and other local servers, and many hosted providers
-    "openai>=3.60",
+    "google-genai>=3.6",
+    "ollama>=0.6",
     # Typed settings read from .env (it uses python-dotenv internally)
     "pydantic-settings>=2.16",
 ]

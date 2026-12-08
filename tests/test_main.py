@@ -11,8 +11,8 @@ def test_main_explains_how_to_create_a_missing_env_file(mocker, capsys):
 
     output = capsys.readouterr().out
     assert "Missing .env file" in output
-    assert ".env.local.example" in output
-    assert ".env.remote.example" in output
+    assert "env-examples/" in output
+    assert "ollama.env" in output
     load_config.assert_not_called()
 
 

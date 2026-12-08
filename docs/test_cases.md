@@ -37,7 +37,7 @@ The `ChatEngine` manages conversation state, backend routing, and guardrail inte
 - **Usage Limit**: Messages over `MAX_MESSAGES_PER_MINUTE` are rejected before any guard runs: they reach neither the judge nor the model.
 - **Cut Answers**: An answer that stopped at the length limit is shown with a notice, and stored in the history as the model wrote it, without the notice.
 - **Limits Below One**: `MAX_MESSAGES_PER_MINUTE`, `MAX_INPUT_CHARS` or `MAX_HISTORY_TURNS` set to 0 are rejected when the settings are loaded.
-- **Configuration**: Verifies that `CHAT_MODE` selects the settings of a real model or of the mock, that a local model needs no other setting, that unknown modes (including the old `gemini`) are rejected with a message pointing to the examples, and that `SEMANTIC_GUARD_DB_PATH` is resolved relative to the project rather than the current directory.
+- **Configuration**: Verifies that `CHAT_MODE` is required and read without case or surrounding spaces, and that `SEMANTIC_GUARD_DB_PATH` is resolved relative to the project rather than the current directory.
 
 ## 4. Judge Verdicts (`test_judge.py`)
 
@@ -63,16 +63,17 @@ The semantic guard blocks messages whose meaning is close to a stored attack. Th
 - **Startup Check**: Building the guard against a database that was never seeded raises an error that points to `seed_blocked_prompts.py`.
 - **Disabled Layer**: With `SEMANTIC_GUARD_ENABLED=false`, the engine does not load any model.
 
-## 6. Backend (`test_backend.py`)
+## 6. Backends (`test_backend.py`)
 
-The backend is tested with a stand-in for the `openai` client that records each request, so no server is needed.
+Each backend is tested with a stand-in for its provider's client that records each request, so no server and no key are needed.
 
 ### Test Scenarios
-- **The Request**: The system prompt goes first, followed by the conversation, with the model, the temperature and the length limit from the settings.
-- **Reasoning Effort**: It is not sent when it is empty or `None`, because some models reject it.
-- **Cut Answers**: An answer that stopped at the length limit (`finish_reason == "length"`) is returned as written, and the backend records that it was cut.
-- **The Startup Check**: `ping()` finds the model in the server's list (with or without Gemini's `models/` prefix), and fails with a hint to `ollama pull` it when it isn't there, whatever characters its name has.
-- **The Judge's Settings**: The judge is built with temperature 0 and a short length limit, whatever the chatbot's own settings are.
+- **The Ollama Request**: The system prompt goes first, followed by the conversation, with the model, thinking turned off, and the temperature and the length limit under Ollama's own names (`num_predict` for the length).
+- **The Gemini Request**: The history arrives in Gemini's roles (`model` for the assistant's turns), the system prompt goes in the request's settings, with the length limit, and no temperature is sent.
+- **Cut Answers**: An answer that stopped at the length limit (`done_reason == "length"` in Ollama, `MAX_TOKENS` in Gemini) is returned as written, and the backend records that it was cut.
+- **Blocked by Gemini**: When Gemini's own safety filters block the conversation, the backend returns an empty answer, which the output guard then blocks.
+- **The Factory**: `CHAT_MODE` picks the backend from the factory's table; Ollama needs no setting but the mode; an unknown mode (including the old `model`) is rejected with the list of valid ones.
+- **The Judge's Settings**: The judge is built with temperature 0 and its own length limit, whatever the chatbot's own settings are.
 
 ## 7. Usage Limit (`test_rate_limit.py`)
 

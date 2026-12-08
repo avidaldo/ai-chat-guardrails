@@ -17,9 +17,9 @@ from chatbot.engine import ChatEngine
 ENV_FILE = Path(__file__).resolve().parent / ".env"
 
 MISSING_ENV_HELP = """❌ Missing .env file.
-   Copy .env.local.example to .env for a local model (Ollama),
-   .env.remote.example for a hosted one (Gemini),
-   or .env.mock.example to try the guardrails without any model.
+   Copy one of the files in env-examples/ to .env, in this folder:
+   ollama.env for a model served by Ollama, gemini.env for one of Google's Gemini models,
+   or mock.env to try the guardrails without any model.
    Then edit .env and run the program again."""
 
 
@@ -38,7 +38,7 @@ def main() -> None:
         print(f"❌ Could not start the chatbot. {type(error).__name__}: {error}")
         return
 
-    print(f"\n🤖  Guardrailed Chatbot  |  Mode: {config.mode.upper()}")
+    print(f"\n🤖  Guardrailed Chatbot  |  Mode: {config.chat_mode.upper()}")
     print("    Type 'exit' to quit.\n")
 
     while True:

@@ -5,7 +5,7 @@ import pytest
 # Optional: installed by `uv sync` (dev group) or `uv sync --extra semantic`; the tests are skipped without it.
 chromadb = pytest.importorskip("chromadb")
 
-from chatbot.config import MockConfig
+from chatbot.config import ChatConfig
 from chatbot.engine import ChatEngine
 from chatbot.guardrails import input_guard
 from chatbot.guardrails.semantic_guard import COSINE_CONFIGURATION, SemanticGuard
@@ -90,13 +90,13 @@ def test_semantic_check_runs_before_llm_judge(collection):
 
 
 def test_startup_fails_when_database_was_not_seeded(tmp_path):
-    config = MockConfig(chat_mode="mock", semantic_guard_enabled=True, semantic_guard_db_path=tmp_path)
+    config = ChatConfig(chat_mode="mock", semantic_guard_enabled=True, semantic_guard_db_path=tmp_path)
 
     with pytest.raises(RuntimeError, match="seed_blocked_prompts.py"):
         SemanticGuard.from_config(config)
 
 
 def test_engine_without_semantic_guard_does_not_load_it():
-    engine = ChatEngine(MockConfig(chat_mode="mock", semantic_guard_enabled=False))
+    engine = ChatEngine(ChatConfig(chat_mode="mock", semantic_guard_enabled=False))
 
     assert engine.semantic_guard is None

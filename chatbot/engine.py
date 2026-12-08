@@ -29,7 +29,7 @@ or if the output guardrail blocks the response, the user's message is removed
 from history so the next turn starts from a clean state.
 """
 
-from chatbot.config import BaseChatConfig
+from chatbot.config import ChatConfig
 from chatbot.backends.factory import create_backend, create_judge_backend
 from chatbot.guardrails import input_guard, output_guard
 from chatbot.guardrails.rate_limit import RateLimiter
@@ -51,10 +51,10 @@ class ChatEngine:
     To start a new conversation, create a new ChatEngine (or call history.clear()).
     """
 
-    def __init__(self, config: BaseChatConfig) -> None:
+    def __init__(self, config: ChatConfig) -> None:
         self.config = config
         # History is a list of {"role": ..., "content": ...} dicts: "user" for the user's messages,
-        # "assistant" for the model's answers, as the chat-completions protocol names them.
+        # "assistant" for the model's answers. A backend whose provider uses other names translates them.
         self.history: list[dict] = []
         self.rate_limiter = RateLimiter(config.max_messages_per_minute)
         self.backend = create_backend(config)

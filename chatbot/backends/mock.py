@@ -8,15 +8,16 @@ Why it exists:
     - Tests get a backend whose answers are predictable.
 
 It simply echoes the last user message. An echo is not a verdict, so the LLM judge would
-block every message (it fails closed): .env.mock.example turns the judge off, and the
+block every message (it fails closed): env-examples/mock.env turns the judge off, and the
 guardrails you try in mock mode are the rule-based and semantic ones.
 """
 
 
 class MockBackend:
-    def __init__(self, model: str, system_prompt: str) -> None:
-        self.model = model
-        self.system_prompt = system_prompt
+    # It takes the same settings as the real backends, so the factory builds every backend the same way,
+    # and ignores them.
+    def __init__(self, system_prompt: str, temperature: float, max_output_tokens: int,
+                 timeout_seconds: float) -> None:
         self.last_answer_was_cut = False
 
     def ping(self) -> None:
@@ -24,4 +25,4 @@ class MockBackend:
 
     def get_response(self, history: list[dict]) -> str:
         last_user_message = history[-1]["content"] if history else ""
-        return f"[{self.model}] You said: {last_user_message}"
+        return f"[mock] You said: {last_user_message}"

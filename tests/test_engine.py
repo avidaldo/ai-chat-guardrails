@@ -2,16 +2,11 @@ import pytest
 from unittest.mock import MagicMock
 from pydantic import ValidationError
 from chatbot.engine import CUT_NOTICE, ChatEngine
-from chatbot.config import PROJECT_ROOT, MockConfig, ModelConfig, load_config
+from chatbot.config import PROJECT_ROOT, ChatConfig, load_config
 
 @pytest.fixture
 def mock_config():
-    return ModelConfig(
-        chat_mode="model",
-        model_name="a-model",
-        api_key="fake-key",
-        max_history_turns=2
-    )
+    return ChatConfig(chat_mode="ollama", max_history_turns=2)
 
 @pytest.fixture
 def engine_with_mocks(mock_config, mocker):
@@ -87,42 +82,14 @@ def test_load_config_requires_chat_mode(monkeypatch):
         load_config()
 
 
-@pytest.mark.parametrize(
-    ("chat_mode", "expected_type", "expected_mode"),
-    [
-        ("model", ModelConfig, "model"),
-        (" Model ", ModelConfig, "model"),
-        ("mock", MockConfig, "mock"),
-    ],
-)
-def test_load_config_returns_the_config_of_the_mode(monkeypatch, chat_mode, expected_type, expected_mode):
-    monkeypatch.setenv("CHAT_MODE", chat_mode)
+def test_chat_mode_is_read_without_case_or_surrounding_spaces(monkeypatch):
+    monkeypatch.setenv("CHAT_MODE", " Ollama ")
 
-    config = load_config()
-
-    assert isinstance(config, expected_type)
-    assert config.mode == expected_mode
-
-
-def test_a_local_model_needs_no_settings_but_the_mode(monkeypatch):
-    monkeypatch.setenv("CHAT_MODE", "model")
-
-    config = load_config()
-
-    assert config.base_url == "http://localhost:11434/v1"
-    assert config.api_key  # the client refuses an empty key, even for Ollama
-
-
-@pytest.mark.parametrize("chat_mode", ["banana", "gemini"])
-def test_load_config_rejects_invalid_mode(monkeypatch, chat_mode):
-    monkeypatch.setenv("CHAT_MODE", chat_mode)
-
-    with pytest.raises(ValidationError, match="CHAT_MODE must be 'model'"):
-        load_config()
+    assert load_config().chat_mode == "ollama"
 
 
 def test_mock_backend_runs_a_full_turn_without_any_model():
-    engine = ChatEngine(MockConfig(chat_mode="mock", semantic_guard_enabled=False, llm_judge_enabled=False))
+    engine = ChatEngine(ChatConfig(chat_mode="mock", semantic_guard_enabled=False, llm_judge_enabled=False))
 
     response = engine.chat("Hello there")
 
@@ -131,8 +98,8 @@ def test_mock_backend_runs_a_full_turn_without_any_model():
 
 
 def test_semantic_guard_db_path_is_anchored_to_the_project():
-    relative = MockConfig(chat_mode="mock", semantic_guard_db_path="chroma_db")
-    absolute = MockConfig(chat_mode="mock", semantic_guard_db_path="/tmp/other_db")
+    relative = ChatConfig(chat_mode="mock", semantic_guard_db_path="chroma_db")
+    absolute = ChatConfig(chat_mode="mock", semantic_guard_db_path="/tmp/other_db")
 
     assert relative.semantic_guard_db_path == PROJECT_ROOT / "chroma_db"
     assert str(absolute.semantic_guard_db_path) == "/tmp/other_db"
@@ -140,7 +107,7 @@ def test_semantic_guard_db_path_is_anchored_to_the_project():
 
 def test_max_input_chars_comes_from_config(mocker):
     mocker.patch("chatbot.engine.create_backend", return_value=MagicMock())
-    engine = ChatEngine(MockConfig(chat_mode="mock", max_input_chars=10, llm_judge_enabled=False))
+    engine = ChatEngine(ChatConfig(chat_mode="mock", max_input_chars=10, llm_judge_enabled=False))
 
     response = engine.chat("This message is longer than ten characters")
 
@@ -151,7 +118,7 @@ def test_max_input_chars_comes_from_config(mocker):
 def test_disabled_judge_is_never_created(mocker):
     create_judge = mocker.patch("chatbot.engine.create_judge_backend")
 
-    ChatEngine(MockConfig(chat_mode="mock", llm_judge_enabled=False))
+    ChatEngine(ChatConfig(chat_mode="mock", llm_judge_enabled=False))
 
     create_judge.assert_not_called()
 

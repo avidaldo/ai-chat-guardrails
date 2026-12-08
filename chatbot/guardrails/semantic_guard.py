@@ -35,7 +35,7 @@ Failure policy:
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from chatbot.config import BaseChatConfig
+from chatbot.config import ChatConfig
 
 # ChromaDB collection setting: rank neighbours by cosine distance (1 - cosine similarity).
 # (Older examples pass metadata={"hnsw:space": "cosine"}; Chroma 1.x calls that form legacy.)
@@ -63,7 +63,7 @@ def load_encoder(model_name: str) -> Callable[[str], Sequence[float]]:
     return lambda text: model.encode(text, normalize_embeddings=True).tolist()
 
 
-def open_database(config: BaseChatConfig) -> Any:
+def open_database(config: ChatConfig) -> Any:
     """Returns a persistent ChromaDB client at the configured path."""
     try:
         import chromadb
@@ -89,7 +89,7 @@ class SemanticGuard:
         self.threshold = threshold
 
     @classmethod
-    def from_config(cls, config: BaseChatConfig) -> "SemanticGuard":
+    def from_config(cls, config: ChatConfig) -> "SemanticGuard":
         """Builds the guard once at startup: loading the model on every message would be very slow."""
         client = open_database(config)
         existing_collections = {collection.name for collection in client.list_collections()}
