@@ -1,5 +1,7 @@
-# .env contains real secrets — never commit it
+# .env and its variants (.env.local...) hold real secrets — never commit them; *.example files are templates
 .env
+.env.*
+!*.example
 
 # Python virtual environment created by uv
 .venv/
